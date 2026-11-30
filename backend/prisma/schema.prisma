@@ -1,0 +1,207 @@
+generator client { provider = "prisma-client-js" }
+datasource db { provider = "postgresql"; url = env("DATABASE_URL") }
+
+enum Role { LEARNER INSTRUCTOR COURSE_AUTHOR ASSESSOR ADMIN }
+enum CourseStatus { DRAFT PUBLISHED ARCHIVED }
+enum EnrollmentStatus { ACTIVE COMPLETED DROPPED }
+enum AttemptStatus { IN_PROGRESS SUBMITTED GRADED }
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String
+  name         String
+  role         Role     @default(LEARNER)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  refreshTokens RefreshToken[]
+  enrollments  Enrollment[]
+  progress     LessonProgress[]
+  attempts     AssessmentAttempt[]
+  submissions  AssignmentSubmission[]
+  certificates Certificate[]
+  ownedCourses Course[] @relation("CourseOwner")
+}
+
+model RefreshToken {
+  id        String   @id @default(cuid())
+  token     String   @unique
+  userId    String
+  user      User     @relation(fields:[userId], references:[id], onDelete:Cascade)
+  revoked   Boolean  @default(false)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+}
+
+model Course {
+  id          String   @id @default(cuid())
+  title       String
+  description String?
+  status      CourseStatus @default(DRAFT)
+  ownerId     String
+  owner       User     @relation("CourseOwner", fields:[ownerId], references:[id])
+  topics      Topic[]
+  enrollments Enrollment[]
+  assessments Assessment[]
+  assignments Assignment[]
+  certificates Certificate[]
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model Topic {
+  id        String   @id @default(cuid())
+  courseId  String
+  course    Course   @relation(fields:[courseId], references:[id], onDelete:Cascade)
+  title     String
+  order     Int      @default(0)
+  lessons   Lesson[]
+}
+
+model Lesson {
+  id          String   @id @default(cuid())
+  topicId     String
+  topic       Topic    @relation(fields:[topicId], references:[id], onDelete:Cascade)
+  title       String
+  content     String?
+  videoUrl    String?
+  order       Int      @default(0)
+  prerequisites LessonPrerequisite[] @relation("Lesson")
+  prerequisiteFor LessonPrerequisite[] @relation("Prereq")
+  progress    LessonProgress[]
+}
+
+model LessonPrerequisite {
+  lessonId     String
+  prerequisiteId String
+  lesson       Lesson @relation("Lesson", fields:[lessonId], references:[id], onDelete:Cascade)
+  prerequisite Lesson @relation("Prereq", fields:[prerequisiteId], references:[id], onDelete:Cascade)
+  @@id([lessonId, prerequisiteId])
+}
+
+model Enrollment {
+  id        String   @id @default(cuid())
+  userId    String
+  courseId  String
+  user      User     @relation(fields:[userId], references:[id], onDelete:Cascade)
+  course    Course   @relation(fields:[courseId], references:[id], onDelete:Cascade)
+  status    EnrollmentStatus @default(ACTIVE)
+  createdAt DateTime @default(now())
+  @@unique([userId, courseId])
+}
+
+model LessonProgress {
+  id        String   @id @default(cuid())
+  userId    String
+  lessonId  String
+  user      User     @relation(fields:[userId], references:[id], onDelete:Cascade)
+  lesson    Lesson   @relation(fields:[lessonId], references:[id], onDelete:Cascade)
+  completed Boolean  @default(false)
+  updatedAt DateTime @updatedAt
+  @@unique([userId, lessonId])
+}
+
+model Assessment {
+  id           String   @id @default(cuid())
+  courseId     String
+  course       Course   @relation(fields:[courseId], references:[id], onDelete:Cascade)
+  title        String
+  maxAttempts  Int      @default(3)
+  passingScore Float    @default(60)
+  versions     AssessmentVersion[]
+  attempts     AssessmentAttempt[]
+}
+
+model AssessmentVersion {
+  id           String   @id @default(cuid())
+  assessmentId String
+  assessment   Assessment @relation(fields:[assessmentId], references:[id], onDelete:Cascade)
+  version      Int      @default(1)
+  questions    Question[]
+  createdAt    DateTime @default(now())
+  @@unique([assessmentId, version])
+}
+
+model Question {
+  id         String   @id @default(cuid())
+  versionId  String
+  version    AssessmentVersion @relation(fields:[versionId], references:[id], onDelete:Cascade)
+  text       String
+  marks      Float    @default(1)
+  order      Int      @default(0)
+  options    AnswerOption[]
+}
+
+model AnswerOption {
+  id        String   @id @default(cuid())
+  questionId String
+  question  Question @relation(fields:[questionId], references:[id], onDelete:Cascade)
+  text      String
+  isCorrect Boolean  @default(false)
+}
+
+model AssessmentAttempt {
+  id           String   @id @default(cuid())
+  assessmentId String
+  assessment   Assessment @relation(fields:[assessmentId], references:[id], onDelete:Cascade)
+  userId       String
+  user         User     @relation(fields:[userId], references:[id], onDelete:Cascade)
+  versionId    String
+  version      AssessmentVersion @relation(fields:[versionId], references:[id])
+  status       AttemptStatus @default(IN_PROGRESS)
+  score        Float?
+  maxScore     Float?
+  percentage   Float?
+  answers      Json?
+  startedAt    DateTime @default(now())
+  submittedAt  DateTime?
+}
+
+model Assignment {
+  id          String   @id @default(cuid())
+  courseId    String
+  course      Course   @relation(fields:[courseId], references:[id], onDelete:Cascade)
+  title       String
+  description String?
+  dueDate     DateTime?
+  maxScore    Float    @default(100)
+  submissions AssignmentSubmission[]
+}
+
+model AssignmentSubmission {
+  id           String   @id @default(cuid())
+  assignmentId String
+  assignment   Assignment @relation(fields:[assignmentId], references:[id], onDelete:Cascade)
+  userId       String
+  user         User     @relation(fields:[userId], references:[id], onDelete:Cascade)
+  content      String?
+  fileUrl      String?
+  score        Float?
+  feedback     String?
+  gradedBy     String?
+  submittedAt  DateTime @default(now())
+  gradedAt     DateTime?
+  rubricScores RubricScore[]
+  @@unique([assignmentId, userId])
+}
+
+model RubricScore {
+  id           String   @id @default(cuid())
+  submissionId String
+  submission   AssignmentSubmission @relation(fields:[submissionId], references:[id], onDelete:Cascade)
+  criterion    String
+  score        Float
+  weight       Float    @default(1)
+  maxScore     Float    @default(5)
+}
+
+model Certificate {
+  id        String   @id @default(cuid())
+  userId    String
+  courseId  String
+  user      User     @relation(fields:[userId], references:[id], onDelete:Cascade)
+  course    Course   @relation(fields:[courseId], references:[id], onDelete:Cascade)
+  issuedAt  DateTime @default(now())
+  data      Json?
+  @@unique([userId, courseId])
+}
