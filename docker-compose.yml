@@ -12,50 +12,49 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
-  redis:
-    image: redis:7-alpine
-    healthcheck:
-      test: ["CMD","redis-cli","ping"]
-      interval: 5s
-      timeout: 5s
-      retries: 10
+  migrate:
+    build: ./backend
+    environment:
+      DATABASE_URL: postgresql://edusphere:${POSTGRES_PASSWORD:-edusphere_dev}@postgres:5432/edusphere
+    command: ["node", "dist/db/migrate.js"]
+    depends_on:
+      postgres:
+        condition: service_healthy
   backend:
     build: ./backend
     environment:
       DATABASE_URL: postgresql://edusphere:${POSTGRES_PASSWORD:-edusphere_dev}@postgres:5432/edusphere
       JWT_SECRET: ${JWT_SECRET:-change_me}
       JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-change_me_refresh}
-      REDIS_URL: redis://redis:6379
       CORS_ORIGIN: http://localhost:4173
     ports:
-      - "4000:4000"
+      - "127.0.0.1:4000:4000"
     depends_on:
       postgres:
         condition: service_healthy
-      redis:
-        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
   python-service:
     build: ./python-service
     ports:
-      - "8181:8000"
+      - "127.0.0.1:8181:8000"
   frontend:
     build: ./frontend
     environment:
       NEXT_PUBLIC_API_URL: http://localhost:4000
     ports:
-      - "4173:3000"
+      - "127.0.0.1:4173:3000"
     depends_on:
       - backend
   worker:
     build: ./backend
     environment:
       DATABASE_URL: postgresql://edusphere:${POSTGRES_PASSWORD:-edusphere_dev}@postgres:5432/edusphere
-      REDIS_URL: redis://redis:6379
     command: ["node","dist/worker.js"]
     depends_on:
       postgres:
         condition: service_healthy
-      redis:
-        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
 volumes:
   postgres_data:

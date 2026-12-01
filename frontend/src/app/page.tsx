@@ -1,3 +1,5 @@
+import Link from "next/link";
+
 type IconName =
   | "courses"
   | "progress"
@@ -25,10 +27,9 @@ function Icon({ name, color }: { name: IconName; color: string }) {
   if (name === "assessor") return <svg {...common}><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/><circle cx="18" cy="18" r="4" fill="#fff"/><path d="M16 18l1.5 1.5L20 16"/></svg>;
   return <svg {...common}><path d="M12 3 20 6v5c0 5-3.2 8.3-8 10-4.8-1.7-8-5-8-10V6l8-3Z"/><path d="m8.5 12 2.2 2.2 4.8-5"/></svg>;
 }
-
 function Logo() {
   return (
-    <a href="#" className="flex items-center gap-2" aria-label="EduSphere home">
+    <Link href="/" className="flex items-center gap-2" aria-label="EduSphere home">
       <svg width="28" height="32" viewBox="0 0 28 32" fill="none" aria-hidden="true">
         <path d="M14 2 26 7.5 14 13 2 7.5 14 2Z" fill="#5361F5"/>
         <path d="m2 12 10 5v10L2 21.7V12Z" fill="#5361F5"/>
@@ -36,7 +37,7 @@ function Logo() {
         <path d="m14 13-9-4v4l9 4 9-4v-4l-9 4Z" fill="#7C5CF3"/>
       </svg>
       <span className="text-[25px] font-extrabold tracking-[-1.2px] text-[#0e1729]"><span>Edu</span><span className="text-[#4d48f5]">Sphere</span></span>
-    </a>
+    </Link>
   );
 }
 
@@ -64,14 +65,14 @@ export default function Home() {
         <div className="mx-auto flex h-full max-w-[1150px] items-center justify-between px-6">
           <Logo />
           <nav className="hidden items-center gap-[29px] text-[13px] font-semibold text-[#1f2937] md:flex" aria-label="Main navigation">
-            <a className="text-[#5145f5]" href="#">Home</a>
-            <a href="#courses">Courses</a>
+            <Link className="text-[#5145f5]" href="/">Home</Link>
+            <Link href="/courses">Courses</Link>
             <a href="#about">About</a>
             <a href="#how">How it Works</a>
           </nav>
           <div className="flex items-center gap-[16px] text-[13px] font-semibold">
-            <a className="hidden text-[#0f172a] sm:block" href="#">Log in</a>
-            <a className="rounded-[5px] bg-[#5545ed] px-[18px] py-[10px] text-white shadow-[0_4px_10px_rgba(85,69,237,.16)]" href="#">Get started</a>
+            <Link className="text-[#0f172a]" href="/login">Log in</Link>
+            <Link className="rounded-[5px] bg-[#5545ed] px-[18px] py-[10px] text-white shadow-[0_4px_10px_rgba(85,69,237,.16)]" href="/register">Get started</Link>
           </div>
         </div>
       </header>
@@ -89,8 +90,8 @@ export default function Home() {
             <br className="hidden sm:block" /> engaging learning experiences for everyone.
           </p>
           <div className="mt-[22px] flex justify-center gap-[13px]">
-            <a className="h-[33px] rounded-[5px] bg-[#5545ed] px-[21px] py-[8px] text-[12px] font-semibold text-white shadow-[0_5px_12px_rgba(85,69,237,.12)]" href="#courses">Explore Courses</a>
-            <a className="h-[33px] rounded-[5px] border border-[#665af5] px-[21px] py-[8px] text-[12px] font-semibold text-[#5545ed]" href="#">Become an Instructor</a>
+            <Link className="h-[33px] rounded-[5px] bg-[#5545ed] px-[21px] py-[8px] text-[12px] font-semibold text-white shadow-[0_5px_12px_rgba(85,69,237,.12)]" href="/courses">Explore Courses</Link>
+            <Link className="h-[33px] rounded-[5px] border border-[#665af5] px-[21px] py-[8px] text-[12px] font-semibold text-[#5545ed]" href="/become-instructor">Become an Instructor</Link>
           </div>
         </section>
 
@@ -140,10 +141,10 @@ export default function Home() {
         <div className="mx-auto flex h-full max-w-[1150px] items-center justify-between px-[20px] text-[10.5px] text-[#667085]">
           <p>@ 2025 EduSphere. All rights reserved.</p>
           <nav className="flex gap-[42px]" aria-label="Footer navigation">
-            <a href="#">About Us</a>
-            <a href="#">Privacy Policy</a>
-            <a href="#">Terms of Service</a>
-            <a href="#">Contact</a>
+            <Link href="/#about">About Us</Link>
+            <Link href="/#about">Privacy Policy</Link>
+            <Link href="/#about">Terms of Service</Link>
+            <a href="mailto:hello@edusphere.example">Contact</a>
           </nav>
         </div>
       </footer>

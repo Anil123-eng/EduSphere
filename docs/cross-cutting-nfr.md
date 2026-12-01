@@ -12,7 +12,7 @@
 - Assessment creation uses a transaction and advisory lock keyed by learner and assessment.
 - Assessment and assignment submissions use database uniqueness or idempotency.
 - Integration events use unique `idempotency_key` values.
-- The worker provides controlled recovery for integration events.
+- The one-shot worker marks eligible sandbox integration events recovered at startup; external provider retries are not implemented for mock integrations.
 - `/health` reports process health and `/ready` verifies PostgreSQL.
 - The backend handles `SIGTERM`/`SIGINT` through server shutdown.
 - Sandbox integrations use short-lived signed/mock URLs and 202/200 outcomes instead of pretending live providers exist.
