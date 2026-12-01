@@ -1,4 +1,4 @@
-import { canStartAttempt, isValidScore, arePrerequisitesComplete, isCertificateEligible } from "./utils/learningPolicy";
+import { canStartAttempt, isValidScore, arePrerequisitesComplete, isCertificateEligible, normalizeIdempotencyKey } from "./utils/learningPolicy";
 
 describe("domain-specific learning policy", () => {
   test("rejects attempts at and beyond the limit", () => {
@@ -20,5 +20,11 @@ describe("domain-specific learning policy", () => {
   test("does not issue certificate before lessons and assessments pass", () => {
     expect(isCertificateEligible(4, 4, 2, 1)).toBe(false);
     expect(isCertificateEligible(4, 4, 2, 2)).toBe(true);
+  });
+
+  test("normalizes duplicate request idempotency keys", () => {
+    expect(normalizeIdempotencyKey("  capstone-key  ")).toBe("capstone-key");
+    expect(normalizeIdempotencyKey("")).toBeNull();
+    expect(normalizeIdempotencyKey("x".repeat(200))).toHaveLength(128);
   });
 });

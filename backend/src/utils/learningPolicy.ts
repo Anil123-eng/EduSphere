@@ -22,3 +22,9 @@ export function isCertificateEligible(
   return totalLessons > 0 && completedLessons === totalLessons &&
     passedAssessments === totalAssessments;
 }
+
+export function normalizeIdempotencyKey(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return trimmed ? trimmed.slice(0, 128) : null;
+}

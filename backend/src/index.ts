@@ -8,7 +8,7 @@ import { pool, q } from "./db";
 import { newId } from "./utils/id";
 import { signAccess, signRefresh, verifyRefresh } from "./utils/jwt";
 import { auth, requireRole, AuthReq } from "./middleware/auth";
-import { canStartAttempt, isValidScore, arePrerequisitesComplete, isCertificateEligible } from "./utils/learningPolicy";
+import { canStartAttempt, isValidScore, arePrerequisitesComplete, isCertificateEligible, normalizeIdempotencyKey } from "./utils/learningPolicy";
 
 dotenv.config();
 const app = express();
@@ -27,6 +27,7 @@ app.get("/ready", async (_req, res) => { try { await q("SELECT 1"); res.json({ r
 app.post("/api/auth/register", async (req, res) => {
   const { email, password, name, role } = req.body || {};
   if (!email || !password || !name) return res.status(400).json({ error: "missing fields" });
+  if (role && role !== "LEARNER") return res.status(400).json({ error: "only learner registration is public" });
   const exists = await q("SELECT id FROM users WHERE email=$1", [email]);
   if (exists.rows[0]) return res.status(409).json({ error: "email exists" });
   const hash = await bcrypt.hash(password, 10);
@@ -212,6 +213,18 @@ app.post("/api/assessments/:id/attempts", auth, async (req: AuthReq, res) => {
   try {
     await client.query("BEGIN");
     await client.query("SELECT pg_advisory_xact_lock(hashtext($1 || ':' || $2))", [req.params.id, req.user.id]);
+    const idempotencyKey = normalizeIdempotencyKey(req.headers["idempotency-key"]);
+    if (idempotencyKey) {
+      const existing = await client.query(
+        "SELECT * FROM assessment_attempts WHERE assessment_id=$1 AND user_id=$2 AND idempotency_key=$3",
+        [req.params.id, req.user.id, idempotencyKey],
+      );
+      if (existing.rows[0]) {
+        await client.query("COMMIT");
+        res.status(200).json(existing.rows[0]);
+        return;
+      }
+    }
     const cnt = await client.query("SELECT COUNT(*) c FROM assessment_attempts WHERE assessment_id=$1 AND user_id=$2", [req.params.id, req.user.id]);
     if (!canStartAttempt(parseInt(cnt.rows[0].c), a.rows[0].max_attempts)) {
       await client.query("ROLLBACK");
@@ -223,7 +236,10 @@ app.post("/api/assessments/:id/attempts", auth, async (req: AuthReq, res) => {
       return res.status(409).json({ error: "assessment has no version" });
     }
     const id = newId();
-    const r = await client.query("INSERT INTO assessment_attempts (id,assessment_id,user_id,version_id) VALUES ($1,$2,$3,$4) RETURNING *", [id, req.params.id, req.user.id, v.rows[0].id]);
+    const r = await client.query(
+      "INSERT INTO assessment_attempts (id,assessment_id,user_id,version_id,idempotency_key) VALUES ($1,$2,$3,$4,$5) RETURNING *",
+      [id, req.params.id, req.user.id, v.rows[0].id, idempotencyKey],
+    );
     await client.query("COMMIT");
     res.status(201).json(r.rows[0]);
   } catch (error) {
