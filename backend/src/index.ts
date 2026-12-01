@@ -1,8 +1,8 @@
 import express from "express";
 import cors from "cors";
 import helmet from "helmet";
-import morgan from "morgan";
 import dotenv from "dotenv";
+import { z } from "zod";
 import bcrypt from "bcryptjs";
 import { pool, q } from "./db";
 import { newId } from "./utils/id";
@@ -14,9 +14,44 @@ dotenv.config();
 const app = express();
 app.use(helmet());
 app.use(cors({ origin: process.env.CORS_ORIGIN || "http://localhost:3000", credentials: true }));
-app.use(express.json());
-app.use((req, res, next) => { (req as any).rid = newId(); res.setHeader("X-Request-Id", (req as any).rid); next(); });
-app.use(morgan("combined"));
+app.use(express.json({ limit: "1mb" }));
+const requestMetrics = { requests: 0, status2xx: 0, status4xx: 0, status5xx: 0, inFlight: 0 };
+app.use((req, res, next) => {
+  const rid = req.headers["x-request-id"];
+  const requestId = typeof rid === "string" && rid.length > 0 ? rid.slice(0, 128) : newId();
+  (req as any).rid = requestId;
+  res.setHeader("X-Request-Id", requestId);
+  const started = process.hrtime.bigint();
+  requestMetrics.requests++;
+  requestMetrics.inFlight++;
+  res.on("finish", () => {
+    const durationMs = Number(process.hrtime.bigint() - started) / 1e6;
+    requestMetrics.inFlight--;
+    if (res.statusCode < 400) requestMetrics.status2xx++;
+    else if (res.statusCode < 500) requestMetrics.status4xx++;
+    else requestMetrics.status5xx++;
+    console.log(JSON.stringify({
+      event: "http_request",
+      requestId,
+      method: req.method,
+      path: req.path,
+      status: res.statusCode,
+      durationMs: Math.round(durationMs * 100) / 100,
+    }));
+  });
+  next();
+});
+
+function parsePagination(req: express.Request) {
+  const pageSchema = z.coerce.number().int().min(1).max(10000);
+  const limitSchema = z.coerce.number().int().min(1).max(100);
+  const page = pageSchema.safeParse(req.query.page ?? 1);
+  const limit = limitSchema.safeParse(req.query.limit ?? 20);
+  if (!page.success || !limit.success) return null;
+  return { page: page.data, limit: limit.data, offset: (page.data - 1) * limit.data };
+}
+
+app.get("/metrics", (_req, res) => res.json(requestMetrics));
 
 
 // health
@@ -25,14 +60,23 @@ app.get("/ready", async (_req, res) => { try { await q("SELECT 1"); res.json({ r
 
 // AUTH
 app.post("/api/auth/register", async (req, res) => {
-  const { email, password, name, role } = req.body || {};
-  if (!email || !password || !name) return res.status(400).json({ error: "missing fields" });
+  const registration = z.object({
+    email: z.string().email().max(254),
+    password: z.string().min(12).max(128),
+    name: z.string().trim().min(1).max(100),
+    role: z.string().optional(),
+  }).safeParse(req.body);
+  if (!registration.success) return res.status(400).json({
+    error: "invalid registration",
+    requestId: (req as any).rid,
+  });
+  const { email, password, name, role } = registration.data;
   if (role && role !== "LEARNER") return res.status(400).json({ error: "only learner registration is public" });
   const exists = await q("SELECT id FROM users WHERE email=$1", [email]);
   if (exists.rows[0]) return res.status(409).json({ error: "email exists" });
   const hash = await bcrypt.hash(password, 10);
   const id = newId();
-  const r = await q("INSERT INTO users (id,email,password_hash,name,role) VALUES ($1,$2,$3,$4,$5) RETURNING id,email,name,role", [id, email, hash, name, role || "LEARNER"]);
+  const r = await q("INSERT INTO users (id,email,password_hash,name,role) VALUES ($1,$2,$3,$4,$5) RETURNING id,email,name,role", [id, email, hash, name, "LEARNER"]);
   const u = r.rows[0];
   const access = signAccess(u); const refresh = signRefresh(u);
   await q("INSERT INTO refresh_tokens (id,token,user_id,expires_at) VALUES ($1,$2,$3,now()+interval '7 days')", [newId(), refresh, u.id]);
@@ -79,15 +123,21 @@ app.patch("/api/users/me", auth, async (req: AuthReq, res) => {
 
 // ADMIN user management
 app.get("/api/admin/users", auth, requireRole("ADMIN"), async (req, res) => {
-  const r = await q("SELECT id,email,name,role,created_at FROM users ORDER BY created_at DESC");
-  res.json({ data: r.rows });
+  const pagination = parsePagination(req);
+  if (!pagination) return res.status(400).json({ error: "invalid pagination", requestId: (req as any).rid });
+  const r = await q("SELECT id,email,name,role,created_at FROM users ORDER BY created_at DESC LIMIT $1 OFFSET $2", [pagination.limit, pagination.offset]);
+  res.json({ data: r.rows, page: pagination.page, limit: pagination.limit });
 });
 
 // COURSES
 app.get("/api/courses", async (req, res) => {
+  const pagination = parsePagination(req);
+  if (!pagination) return res.status(400).json({ error: "invalid pagination", requestId: (req as any).rid });
   const status = req.query.status as string;
-  const r = status ? await q("SELECT * FROM courses WHERE status=$1 ORDER BY created_at DESC", [status]) : await q("SELECT * FROM courses ORDER BY created_at DESC");
-  res.json({ data: r.rows });
+  const r = status
+    ? await q("SELECT * FROM courses WHERE status=$1 ORDER BY created_at DESC LIMIT $2 OFFSET $3", [status, pagination.limit, pagination.offset])
+    : await q("SELECT * FROM courses ORDER BY created_at DESC LIMIT $1 OFFSET $2", [pagination.limit, pagination.offset]);
+  res.json({ data: r.rows, page: pagination.page, limit: pagination.limit });
 });
 app.get("/api/courses/:id", async (req, res) => {
   const r = await q("SELECT * FROM courses WHERE id=$1", [req.params.id]);
@@ -95,8 +145,12 @@ app.get("/api/courses/:id", async (req, res) => {
   res.json(r.rows[0]);
 });
 app.post("/api/courses", auth, requireRole("INSTRUCTOR","COURSE_AUTHOR","ADMIN"), async (req: AuthReq, res) => {
-  const { title, description } = req.body || {};
-  if (!title) return res.status(400).json({ error: "title required" });
+  const parsed = z.object({
+    title: z.string().trim().min(1).max(200),
+    description: z.string().trim().max(5000).optional(),
+  }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "invalid course", requestId: (req as any).rid });
+  const { title, description } = parsed.data;
   const id = newId();
   const r = await q("INSERT INTO courses (id,title,description,owner_id) VALUES ($1,$2,$3,$4) RETURNING *", [id, title, description, req.user.id]);
   res.status(201).json(r.rows[0]);
@@ -186,7 +240,13 @@ app.get("/api/courses/:courseId/assessments", async (req, res) => {
   res.json({ data: r.rows });
 });
 app.post("/api/courses/:courseId/assessments", auth, requireRole("INSTRUCTOR","COURSE_AUTHOR","ADMIN"), async (req: AuthReq, res) => {
-  const { title, maxAttempts, passingScore } = req.body || {};
+  const parsed = z.object({
+    title: z.string().trim().min(1).max(200),
+    maxAttempts: z.number().int().min(1).max(100).optional(),
+    passingScore: z.number().finite().min(0).max(100).optional(),
+  }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "invalid assessment", requestId: (req as any).rid });
+  const { title, maxAttempts, passingScore } = parsed.data;
   const id = newId(); const vid = newId();
   await q("INSERT INTO assessments (id,course_id,title,max_attempts,passing_score) VALUES ($1,$2,$3,$4,$5)", [id, req.params.courseId, title, maxAttempts||3, passingScore||60]);
   await q("INSERT INTO assessment_versions (id,assessment_id,version) VALUES ($1,$2,1)", [vid, id]);
@@ -313,7 +373,18 @@ app.get("/api/assignments/:id/submissions", auth, requireRole("INSTRUCTOR","ASSE
   res.json({ data: r.rows });
 });
 app.post("/api/submissions/:id/grade", auth, requireRole("INSTRUCTOR","ASSESSOR","ADMIN"), async (req: AuthReq, res) => {
-  const { score, feedback, rubricScores } = req.body || {};
+  const parsed = z.object({
+    score: z.number().finite(),
+    feedback: z.string().trim().max(5000).optional(),
+    rubricScores: z.array(z.object({
+      criterion: z.string().trim().min(1).max(200),
+      score: z.number().finite(),
+      weight: z.number().finite().min(0).optional(),
+      maxScore: z.number().finite().positive().optional(),
+    })).optional(),
+  }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "invalid grade", requestId: (req as any).rid });
+  const { score, feedback, rubricScores } = parsed.data;
   const submission = await q(`SELECT s.*, a.max_score, a.course_id, c.owner_id
     FROM assignment_submissions s
     JOIN assignments a ON a.id=s.assignment_id
@@ -327,6 +398,10 @@ app.post("/api/submissions/:id/grade", auth, requireRole("INSTRUCTOR","ASSESSOR"
   await q("UPDATE assignment_submissions SET score=$1, feedback=$2, graded_by=$3, graded_at=now() WHERE id=$4", [score, feedback, req.user.id, req.params.id]);
   await q("INSERT INTO grade_audit (id,submission_id,actor_id,previous_score,new_score,reason) VALUES ($1,$2,$3,$4,$5,$6)", [newId(), req.params.id, req.user.id, submission.rows[0].score, score, feedback || "grade updated"]);
   if (Array.isArray(rubricScores)) {
+    const invalidRubric = rubricScores.find((rubric) =>
+      rubric.score < 0 || rubric.score > (rubric.maxScore ?? 5)
+    );
+    if (invalidRubric) return res.status(400).json({ error: "invalid rubric score", requestId: (req as any).rid });
     await q("DELETE FROM rubric_scores WHERE submission_id=$1", [req.params.id]);
     for (const r of rubricScores) await q("INSERT INTO rubric_scores (id,submission_id,criterion,score,weight,max_score) VALUES ($1,$2,$3,$4,$5,$6)", [newId(), req.params.id, r.criterion, r.score, r.weight||1, r.maxScore||5]);
   }
@@ -464,12 +539,23 @@ app.post("/api/payments/sandbox/checkout", auth, async (req: AuthReq, res) => {
 app.post("/api/payments/sandbox/webhook", async (req, res) => {
   const { paymentId, status, courseId } = req.body || {};
   if (!paymentId || !status || !courseId) return res.status(400).json({ error: "invalid sandbox event" });
+  await q(`INSERT INTO integration_events (id,provider,event_type,idempotency_key,payload,processed_at)
+    VALUES ($1,'sandbox-payment','payment-status',$2,$3,now())
+    ON CONFLICT (idempotency_key) DO NOTHING`, [newId(), paymentId, JSON.stringify({ status, courseId })]);
   res.status(status === "paid" ? 200 : 202).json({ received: true, idempotencyKey: paymentId });
 });
 
 app.use((err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
-  console.error(JSON.stringify({ event: "request_error", message: err?.message }));
-  res.status(500).json({ error: "internal server error", requestId: (_req as any).rid });
+  const status = err?.status === 413 ? 413 : 500;
+  console.error(JSON.stringify({
+    event: "request_error",
+    requestId: (_req as any).rid,
+    status,
+  }));
+  res.status(status).json({
+    error: status === 413 ? "request body too large" : "internal server error",
+    requestId: (_req as any).rid,
+  });
 });
 
 export { app };

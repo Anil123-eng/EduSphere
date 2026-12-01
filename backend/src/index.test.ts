@@ -38,4 +38,19 @@ describe("EduSphere API", () => {
     expect(response.status).toBe(400);
     expect(response.body.error).toBe("only learner registration is public");
   });
+
+  it("rejects invalid course pagination", async () => {
+    const response = await request(app).get("/api/courses?page=0&limit=101");
+    expect(response.status).toBe(400);
+  });
+
+  it("exposes basic operational metrics", async () => {
+    const response = await request(app).get("/metrics");
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual(expect.objectContaining({
+      requests: expect.any(Number),
+      inFlight: expect.any(Number),
+      status2xx: expect.any(Number),
+    }));
+  });
 });

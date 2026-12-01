@@ -7,13 +7,20 @@ type Course = { id: string; title: string; description?: string; status: string 
 export default function Home() {
   const [courses, setCourses] = useState<Course[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
 
   useEffect(() => {
     const base = process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000";
     fetch(`${base}/api/courses`)
-      .then(async (response) => response.ok ? response.json() : { data: [] })
+      .then(async (response) => {
+        if (!response.ok) throw new Error("Course catalog unavailable");
+        return response.json();
+      })
       .then((body) => setCourses(body.data || []))
-      .catch(() => setCourses([]))
+      .catch((reason: unknown) => {
+        setCourses([]);
+        setError(reason instanceof Error ? reason.message : "Course catalog unavailable");
+      })
       .finally(() => setLoading(false));
   }, []);
   return (
@@ -24,7 +31,7 @@ export default function Home() {
       </header>
       <section id="catalog" className="py-8" aria-labelledby="catalog-title">
         <h2 id="catalog-title" className="text-xl font-semibold text-slate-900">Course catalog</h2>
-        {loading ? <p className="mt-4 rounded-lg border border-slate-200 p-6 text-slate-600" role="status">Loading courses...</p> : courses.length === 0 ? <p className="mt-4 rounded-lg border border-slate-200 p-6 text-slate-600">No courses are available. Start the API and migrate the database to add courses.</p> :
+        {loading ? <p className="mt-4 rounded-lg border border-slate-200 p-6 text-slate-600" role="status" aria-live="polite">Loading courses...</p> : error ? <p className="mt-4 rounded-lg border border-red-300 bg-red-50 p-6 text-red-800" role="alert">{error}</p> : courses.length === 0 ? <p className="mt-4 rounded-lg border border-slate-200 p-6 text-slate-600">No courses are available. Start the API and migrate the database to add courses.</p> :
           <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{courses.map((course) => <article key={course.id} className="rounded-xl border border-slate-200 p-5 shadow-sm"><span className="text-xs font-semibold text-blue-700">{course.status}</span><h3 className="mt-2 font-semibold">{course.title}</h3><p className="mt-2 text-sm text-slate-600">{course.description || "No description"}</p><button className="mt-4 rounded-md bg-blue-700 px-3 py-2 text-sm font-medium text-white" type="button">Open course</button></article>)}</div>}
       </section>
       <section className="grid gap-4 py-4 md:grid-cols-3" aria-label="Learner overview">
