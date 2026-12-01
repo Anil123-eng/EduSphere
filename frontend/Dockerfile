@@ -2,7 +2,9 @@ FROM node:22-alpine AS build
 WORKDIR /app
 COPY package*.json ./
 RUN npm ci
-COPY . .
+COPY public ./public
+COPY src ./src
+COPY next.config.ts next-env.d.ts tsconfig.json eslint.config.mjs ./
 RUN npm run build
 
 FROM node:22-alpine

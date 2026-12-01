@@ -21,9 +21,9 @@ npm run migrate
 npm run dev
 ```
 
-Frontend: http://localhost:3000
+Frontend: http://localhost:4173
 Backend: http://localhost:4000
-Python: http://localhost:8000
+Python: http://localhost:8181
 
 ## Tests
 ```sh
