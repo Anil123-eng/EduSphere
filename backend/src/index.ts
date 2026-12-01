@@ -2,7 +2,6 @@ import express from "express";
 import cors from "cors";
 import helmet from "helmet";
 import morgan from "morgan";
-import { v4 as uuidv4 } from "uuid";
 import dotenv from "dotenv";
 import bcrypt from "bcryptjs";
 import { pool, q } from "./db";
@@ -15,8 +14,9 @@ const app = express();
 app.use(helmet());
 app.use(cors({ origin: process.env.CORS_ORIGIN || "http://localhost:3000", credentials: true }));
 app.use(express.json());
-app.use((req, res, next) => { (req as any).rid = uuidv4(); res.setHeader("X-Request-Id", (req as any).rid); next(); });
+app.use((req, res, next) => { (req as any).rid = newId(); res.setHeader("X-Request-Id", (req as any).rid); next(); });
 app.use(morgan("combined"));
+
 
 // health
 app.get("/health", (_req, res) => res.json({ status: "ok" }));
@@ -157,6 +157,9 @@ app.get("/api/enrollments/me", auth, async (req: AuthReq, res) => {
 // PROGRESS
 app.post("/api/lessons/:lessonId/progress", auth, async (req: AuthReq, res) => {
   const { completed } = req.body || {};
+  const access = await q(`SELECT 1 FROM enrollments e JOIN topics t ON t.course_id=e.course_id JOIN lessons l ON l.topic_id=t.id
+    WHERE e.user_id=$1 AND l.id=$2 AND e.status='ACTIVE'`, [req.user.id, req.params.lessonId]);
+  if (!access.rows[0]) return res.status(403).json({ error: "lesson is restricted" });
   const id = newId();
   const r = await q(`INSERT INTO lesson_progress (id,user_id,lesson_id,completed) VALUES ($1,$2,$3,$4)
     ON CONFLICT (user_id,lesson_id) DO UPDATE SET completed=EXCLUDED.completed, updated_at=now() RETURNING *`, [id, req.user.id, req.params.lessonId, !!completed]);
@@ -203,6 +206,7 @@ app.post("/api/attempts/:id/submit", auth, async (req: AuthReq, res) => {
   const att = await q("SELECT * FROM assessment_attempts WHERE id=$1", [req.params.id]);
   if (!att.rows[0]) return res.status(404).json({ error: "not found" });
   if (att.rows[0].user_id !== req.user.id) return res.status(403).json({ error: "forbidden" });
+  if (att.rows[0].status === "SUBMITTED" || att.rows[0].status === "GRADED") return res.json(att.rows[0]);
   // grade
   const ver = await q("SELECT id FROM assessment_versions WHERE id=$1", [att.rows[0].version_id]);
   const qs = await q("SELECT * FROM questions WHERE version_id=$1", [att.rows[0].version_id]);
@@ -239,6 +243,11 @@ app.post("/api/courses/:courseId/assignments", auth, requireRole("INSTRUCTOR","C
 });
 app.post("/api/assignments/:id/submit", auth, async (req: AuthReq, res) => {
   const { content, fileUrl } = req.body || {};
+  const assignment = await q("SELECT * FROM assignments WHERE id=$1", [req.params.id]);
+  if (!assignment.rows[0]) return res.status(404).json({ error: "assignment not found" });
+  if (assignment.rows[0].due_date && new Date(assignment.rows[0].due_date).getTime() < Date.now()) {
+    return res.status(409).json({ error: "submission deadline has passed" });
+  }
   const id = newId();
   try {
     const r = await q("INSERT INTO assignment_submissions (id,assignment_id,user_id,content,file_url) VALUES ($1,$2,$3,$4,$5) RETURNING *", [id, req.params.id, req.user.id, content, fileUrl]);
@@ -251,6 +260,9 @@ app.get("/api/assignments/:id/submissions", auth, requireRole("INSTRUCTOR","ASSE
 });
 app.post("/api/submissions/:id/grade", auth, requireRole("INSTRUCTOR","ASSESSOR","ADMIN"), async (req: AuthReq, res) => {
   const { score, feedback, rubricScores } = req.body || {};
+  const submission = await q("SELECT s.*, a.max_score FROM assignment_submissions s JOIN assignments a ON a.id=s.assignment_id WHERE s.id=$1", [req.params.id]);
+  if (!submission.rows[0]) return res.status(404).json({ error: "submission not found" });
+  if (typeof score !== "number" || score < 0 || score > submission.rows[0].max_score) return res.status(400).json({ error: "invalid score" });
   await q("UPDATE assignment_submissions SET score=$1, feedback=$2, graded_by=$3, graded_at=now() WHERE id=$4", [score, feedback, req.user.id, req.params.id]);
   if (Array.isArray(rubricScores)) {
     await q("DELETE FROM rubric_scores WHERE submission_id=$1", [req.params.id]);
@@ -263,6 +275,17 @@ app.post("/api/submissions/:id/grade", auth, requireRole("INSTRUCTOR","ASSESSOR"
 // CERTIFICATES
 app.post("/api/certificates", auth, requireRole("ADMIN","INSTRUCTOR"), async (req: AuthReq, res) => {
   const { userId, courseId, data } = req.body || {};
+  if (!userId || !courseId) return res.status(400).json({ error: "userId and courseId required" });
+  const enrollment = await q("SELECT 1 FROM enrollments WHERE user_id=$1 AND course_id=$2", [userId, courseId]);
+  if (!enrollment.rows[0]) return res.status(403).json({ error: "learner is not enrolled" });
+  const progress = await q(`SELECT COUNT(*) total, COUNT(*) FILTER (WHERE lp.completed) completed
+    FROM lessons l JOIN topics t ON t.id=l.topic_id
+    LEFT JOIN lesson_progress lp ON lp.lesson_id=l.id AND lp.user_id=$1
+    WHERE t.course_id=$2`, [userId, courseId]);
+  const row = progress.rows[0];
+  if (parseInt(row.total) === 0 || parseInt(row.completed) !== parseInt(row.total)) {
+    return res.status(409).json({ error: "certificate requirements not met" });
+  }
   const id = newId();
   try {
     const r = await q("INSERT INTO certificates (id,user_id,course_id,data) VALUES ($1,$2,$3,$4) RETURNING *", [id, userId, courseId, data ? JSON.stringify(data) : null]);
@@ -274,5 +297,88 @@ app.get("/api/certificates/me", auth, async (req: AuthReq, res) => {
   res.json({ data: r.rows });
 });
 
-const port = process.env.PORT || 4000;
-app.listen(port, () => console.log("backend on", port));
+// PREREQUISITES AND SERVER-SIDE LEARNING RULES
+app.post("/api/lessons/:lessonId/prerequisites", auth, requireRole("INSTRUCTOR","COURSE_AUTHOR","ADMIN"), async (req: AuthReq, res) => {
+  const { prerequisiteId } = req.body || {};
+  if (!prerequisiteId) return res.status(400).json({ error: "prerequisiteId required" });
+  if (prerequisiteId === req.params.lessonId) return res.status(400).json({ error: "lesson cannot depend on itself" });
+  await q("INSERT INTO lesson_prerequisites (lesson_id,prerequisite_id) VALUES ($1,$2) ON CONFLICT DO NOTHING", [req.params.lessonId, prerequisiteId]);
+  res.status(201).json({ lessonId: req.params.lessonId, prerequisiteId });
+});
+app.get("/api/lessons/:lessonId/access", auth, async (req: AuthReq, res) => {
+  const enrolled = await q(`SELECT 1 FROM enrollments e JOIN topics t ON t.course_id=e.course_id JOIN lessons l ON l.topic_id=t.id WHERE e.user_id=$1 AND l.id=$2 AND e.status='ACTIVE'`, [req.user.id, req.params.lessonId]);
+  if (!enrolled.rows[0]) return res.status(403).json({ error: "lesson is restricted" });
+  const missing = await q(`SELECT p.prerequisite_id FROM lesson_prerequisites p WHERE p.lesson_id=$1
+    AND NOT EXISTS (SELECT 1 FROM lesson_progress lp WHERE lp.user_id=$2 AND lp.lesson_id=p.prerequisite_id AND lp.completed=true)`, [req.params.lessonId, req.user.id]);
+  if (missing.rows.length) return res.status(403).json({ error: "prerequisites incomplete", missing: missing.rows.map((r: any) => r.prerequisite_id) });
+  res.json({ accessible: true });
+});
+app.post("/api/attempts/:id/reevaluate", auth, requireRole("INSTRUCTOR","ASSESSOR","ADMIN"), async (req: AuthReq, res) => {
+  const attempt = await q("SELECT * FROM assessment_attempts WHERE id=$1", [req.params.id]);
+  if (!attempt.rows[0]) return res.status(404).json({ error: "not found" });
+  if (attempt.rows[0].status !== "SUBMITTED") return res.status(409).json({ error: "only submitted attempts can be re-evaluated" });
+  const { score } = req.body || {};
+  if (typeof score !== "number" || score < 0 || score > attempt.rows[0].max_score) return res.status(400).json({ error: "invalid score" });
+  const percentage = attempt.rows[0].max_score ? score / attempt.rows[0].max_score * 100 : 0;
+  const r = await q("UPDATE assessment_attempts SET score=$1,percentage=$2,status='GRADED' WHERE id=$3 RETURNING *", [score, percentage, req.params.id]);
+  res.json(r.rows[0]);
+});
+app.post("/api/certificates/eligible", auth, async (req: AuthReq, res) => {
+  const { courseId } = req.body || {};
+  if (!courseId) return res.status(400).json({ error: "courseId required" });
+  const enrolled = await q("SELECT status FROM enrollments WHERE user_id=$1 AND course_id=$2", [req.user.id, courseId]);
+  if (!enrolled.rows[0]) return res.status(403).json({ error: "not enrolled" });
+  const progress = await q(`SELECT COUNT(*) total, COUNT(*) FILTER (WHERE lp.completed) completed
+    FROM lessons l JOIN topics t ON t.id=l.topic_id
+    LEFT JOIN lesson_progress lp ON lp.lesson_id=l.id AND lp.user_id=$1
+    WHERE t.course_id=$2`, [req.user.id, courseId]);
+  const row = progress.rows[0];
+  const eligible = parseInt(row.completed) === parseInt(row.total) && parseInt(row.total) > 0;
+  res.json({ eligible, completedLessons: parseInt(row.completed), totalLessons: parseInt(row.total) });
+});
+
+// ASSESSMENT 08 - MOCK/SANDBOX EDTECH INTEGRATIONS
+app.post("/api/integrations/video/sign", auth, async (req: AuthReq, res) => {
+  const { lessonId } = req.body || {};
+  res.json({ provider: "mock-stream", lessonId, signedUrl: `https://video.example.test/mock/${encodeURIComponent(lessonId || "sample")}`, expiresInSeconds: 900 });
+});
+app.post("/api/integrations/storage/upload", auth, async (req: AuthReq, res) => {
+  const { filename, contentType } = req.body || {};
+  if (!filename) return res.status(400).json({ error: "filename required" });
+  res.status(201).json({ uploadUrl: "https://storage.example.test/upload", objectUrl: `https://storage.example.test/objects/${encodeURIComponent(filename)}`, contentType: contentType || "application/octet-stream" });
+});
+app.post("/api/integrations/email", auth, async (req: AuthReq, res) => {
+  const { to, subject } = req.body || {};
+  if (!to || !subject) return res.status(400).json({ error: "to and subject required" });
+  res.status(202).json({ sandbox: true, status: "queued", id: newId() });
+});
+app.post("/api/integrations/calendar", auth, async (req: AuthReq, res) => {
+  const { title, startsAt } = req.body || {};
+  if (!title || !startsAt) return res.status(400).json({ error: "title and startsAt required" });
+  res.status(201).json({ sandbox: true, eventId: newId(), title, startsAt });
+});
+app.post("/api/payments/sandbox/checkout", auth, async (req: AuthReq, res) => {
+  const { courseId } = req.body || {};
+  if (!courseId) return res.status(400).json({ error: "courseId required" });
+  res.status(201).json({ provider: "sandbox", checkoutUrl: `https://payments.example.test/checkout/${encodeURIComponent(courseId)}`, paymentId: newId() });
+});
+app.post("/api/payments/sandbox/webhook", async (req, res) => {
+  const { paymentId, status, courseId } = req.body || {};
+  if (!paymentId || !status || !courseId) return res.status(400).json({ error: "invalid sandbox event" });
+  res.status(status === "paid" ? 200 : 202).json({ received: true, idempotencyKey: paymentId });
+});
+
+app.use((err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+  console.error(JSON.stringify({ event: "request_error", message: err?.message }));
+  res.status(500).json({ error: "internal server error", requestId: (_req as any).rid });
+});
+
+export { app };
+
+if (require.main === module) {
+  const port = process.env.PORT || 4000;
+  const server = app.listen(port, () => console.log("backend on", port));
+  const shutdown = () => server.close(() => process.exit(0));
+  process.on("SIGTERM", shutdown);
+  process.on("SIGINT", shutdown);
+}

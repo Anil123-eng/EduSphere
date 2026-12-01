@@ -1,0 +1,12 @@
+{
+  "info":{"name":"EduSphere LMS","schema":"https://schema.getpostman.com/json/collection/v2.1.0/collection.json"},
+  "variable":[{"key":"baseUrl","value":"http://localhost:4000"},{"key":"token","value":""}],
+  "item":[
+    {"name":"Health","request":{"method":"GET","url":"{{baseUrl}}/health"}},
+    {"name":"Register","request":{"method":"POST","header":[{"key":"Content-Type","value":"application/json"}],"url":"{{baseUrl}}/api/auth/register","body":{"mode":"raw","raw":"{\"email\":\"learner@example.test\",\"password\":\"ChangeMe123!\",\"name\":\"Test Learner\",\"role\":\"LEARNER\"}"}},
+    {"name":"Catalog","request":{"method":"GET","url":"{{baseUrl}}/api/courses"}},
+    {"name":"My enrollments","request":{"method":"GET","header":[{"key":"Authorization","value":"Bearer {{token}}"}],"url":"{{baseUrl}}/api/enrollments/me"}},
+    {"name":"Lesson access","request":{"method":"GET","header":[{"key":"Authorization","value":"Bearer {{token}}"}],"url":"{{baseUrl}}/api/lessons/lesson-id/access"}},
+    {"name":"Certificate eligibility","request":{"method":"POST","header":[{"key":"Authorization","value":"Bearer {{token}}"},{"key":"Content-Type","value":"application/json"}],"url":"{{baseUrl}}/api/certificates/eligible","body":{"mode":"raw","raw":"{\"courseId\":\"course-id\"}"}}
+  ]
+}

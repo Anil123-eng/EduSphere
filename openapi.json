@@ -1,0 +1,18 @@
+{
+  "openapi": "3.0.3",
+  "info": {"title":"EduSphere LMS API","version":"1.0.0"},
+  "servers":[{"url":"http://localhost:4000"}],
+  "paths":{
+    "/health":{"get":{"responses":{"200":{"description":"Healthy"}}}},
+    "/ready":{"get":{"responses":{"200":{"description":"Ready"},"503":{"description":"Database unavailable"}}}},
+    "/api/auth/register":{"post":{"requestBody":{"required":true,"content":{"application/json":{"schema":{"type":"object","required":["email","password","name"],"properties":{"email":{"type":"string"},"password":{"type":"string"},"name":{"type":"string"},"role":{"type":"string"}}}}}},"responses":{"201":{"description":"Registered"}}}},
+    "/api/courses":{"get":{"parameters":[{"name":"status","in":"query","schema":{"type":"string"}}],"responses":{"200":{"description":"Course catalog"}}},"post":{"security":[{"bearerAuth":[]}],"responses":{"201":{"description":"Course created"}}}},
+    "/api/courses/{courseId}/enroll":{"post":{"security":[{"bearerAuth":[]}],"parameters":[{"name":"courseId","in":"path","required":true,"schema":{"type":"string"}}],"responses":{"201":{"description":"Enrolled"},"409":{"description":"Already enrolled"}}}},
+    "/api/lessons/{lessonId}/access":{"get":{"security":[{"bearerAuth":[]}],"parameters":[{"name":"lessonId","in":"path","required":true,"schema":{"type":"string"}}],"responses":{"200":{"description":"Accessible"},"403":{"description":"Restricted"}}}},
+    "/api/attempts/{id}/submit":{"post":{"security":[{"bearerAuth":[]}],"parameters":[{"name":"id","in":"path","required":true,"schema":{"type":"string"}}],"requestBody":{"content":{"application/json":{"schema":{"type":"object","properties":{"answers":{"type":"object"}}}}}},"responses":{"200":{"description":"Submitted"}}}},
+    "/api/assignments/{id}/submit":{"post":{"security":[{"bearerAuth":[]}],"parameters":[{"name":"id","in":"path","required":true,"schema":{"type":"string"}}],"responses":{"201":{"description":"Submitted"},"409":{"description":"Duplicate or deadline"}}}},
+    "/api/submissions/{id}/grade":{"post":{"security":[{"bearerAuth":[]}],"parameters":[{"name":"id","in":"path","required":true,"schema":{"type":"string"}}],"responses":{"200":{"description":"Graded"},"400":{"description":"Invalid score"}}}},
+    "/api/certificates":{"post":{"security":[{"bearerAuth":[]}],"responses":{"201":{"description":"Issued"},"409":{"description":"Requirements not met"}}}}
+  },
+  "components":{"securitySchemes":{"bearerAuth":{"type":"http","scheme":"bearer","bearerFormat":"JWT"}}}
+}

@@ -1,4 +1,5 @@
 from pydantic import BaseModel
+from pydantic import Field
 from typing import List, Optional
 
 class Option(BaseModel):
@@ -6,7 +7,7 @@ class Option(BaseModel):
     is_correct: bool
 class Question(BaseModel):
     id: str
-    marks: float = 1
+    marks: float = Field(default=1, ge=0)
     options: List[Option]
     answer: Optional[List[str]] = None
 class MCQRequest(BaseModel):

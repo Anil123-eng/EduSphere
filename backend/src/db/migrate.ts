@@ -2,5 +2,12 @@ import { Pool } from "pg";
 import fs from "fs";
 import path from "path";
 const pool = new Pool({ connectionString: process.env.DATABASE_URL });
-const sql = fs.readFileSync(path.join(__dirname, "../../migrations/001_init.sql"), "utf8");
-pool.query(sql).then(()=>{console.log("migrated"); process.exit(0);}).catch(e=>{console.error(e); process.exit(1);});
+async function migrate() {
+  const dir = path.join(__dirname, "../../migrations");
+  for (const file of fs.readdirSync(dir).filter((name) => /^\d+.*\.sql$/.test(name)).sort()) {
+    await pool.query(fs.readFileSync(path.join(dir, file), "utf8"));
+    console.log(`applied ${file}`);
+  }
+  await pool.end();
+}
+migrate().catch((error) => { console.error(error); process.exit(1); });
