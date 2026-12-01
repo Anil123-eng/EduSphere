@@ -14,3 +14,9 @@
 - Fix: server-side guard plus database constraint/transaction.
 - Regression test: add a focused success and boundary test.
 - Prevention: CI test gate, migration review, audit history, and monitored integrity checks.
+
+## Capstone regression findings
+- **Restricted lesson:** A progress request could be sent without completing prerequisites. The fix checks the `lesson_prerequisites` table and `lesson_progress` on both progress and access endpoints.
+- **Attempt limit race:** Concurrent requests could pass a count check before either insert committed. The fix uses a PostgreSQL transaction advisory lock keyed by learner and assessment before counting and inserting.
+- **Grade manipulation:** The learner does not grade attempts or submissions; MCQ totals are computed from question options. Assignment and re-evaluation routes recompute/validate server-side bounds and verify course ownership. Grade changes are written to `grade_audit`.
+- **Certificate bypass:** Issuance now verifies course ownership, active enrollment, complete lessons, and passing evidence for every course assessment. The eligibility endpoint uses the same policy.
