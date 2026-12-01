@@ -1,58 +1,176 @@
-# EduSphere
+# EduSphere – Learning Management System
 
-EduSphere is a three-service LMS with a Next.js UI, Express/PostgreSQL business API, and FastAPI grading/analytics service.
+EduSphere is a full-stack Learning Management System (LMS) designed to support online learning, course authoring, learner progress tracking, assessments, grading, and analytics.
+
+The platform follows a three-service architecture using Next.js, Express, PostgreSQL, and FastAPI.
+
+## Key Features
+
+- **Learner Management:** Registration, authentication, course discovery, enrollment, and profile management.
+- **Course Management:** Course creation, topics, lessons, learning content, and publishing.
+- **Assessment Engine:** Quizzes, assessment attempts, grading, score validation, and result tracking.
+- **Learning Progress:** Course completion, learner progress, and certificate eligibility.
+- **Instructor Dashboard:** Course authoring and management of instructor-owned content.
+- **Admin Dashboard:** User management and role-based administration.
+- **Learning Analytics:** Course completion, cohort performance, learner progress, and at-risk indicators.
+- **Security:** JWT authentication, RBAC, resource ownership checks, attempt limits, and idempotency.
+- **Integrations:** Python grading utilities and sandbox-based EdTech integrations.
+
+## Technology Stack
+
+| Category | Technologies |
+|---|---|
+| Frontend | Next.js, React, TypeScript |
+| Backend | Node.js, Express, TypeScript |
+| Python Service | Python, FastAPI |
+| Database | PostgreSQL 16 |
+| Authentication | JWT, RBAC |
+| Validation | Zod |
+| Testing | Jest, Pytest |
+| Infrastructure | Docker, Docker Compose |
+| CI/CD | GitHub Actions |
+| Version Control | Git, GitHub |
+
+## Architecture
+
+- **Next.js:** User interface for learners, instructors, and administrators.
+- **Express:** Business logic, authentication, authorization, course workflows, assessments, and certificates.
+- **PostgreSQL:** Authoritative relational database for LMS data.
+- **FastAPI:** Supporting grading, content-processing, and analytics utilities.
+
+```mermaid
+flowchart TD
+    U[Users] --> FE[Next.js Frontend]
+    FE --> API[Express Backend API]
+    API --> DB[(PostgreSQL)]
+    API --> PY[FastAPI Grading and Analytics]
+```
+
+## Project Assessments
+
+The project includes 15 individual assessments:
+
+| No. | Assessment |
+|---|---|
+| 01 | LMS Learner and Author Frontend |
+| 02 | LMS Backend APIs |
+| 03 | Learning Data Model |
+| 04 | Learning Authorization |
+| 05 | Python Grading and Content Utilities |
+| 06 | FastAPI Learning Analytics |
+| 07 | Progress and Assessment Engine |
+| 08 | EdTech Integrations |
+| 09 | Docker LMS Environment |
+| 10 | Git and Course-Content Governance |
+| 11 | LMS CI/CD |
+| 12 | Learning Workflow Testing |
+| 13 | LMS API Documentation |
+| 14 | LMS Deployment |
+| 15 | LMS Incident Simulation |
+
+Each assessment has its own README documenting its implementation and limitations.
+
+Additional project milestones:
+- **Section 7:** Capstone Security Challenge.
+- **Section 8:** Cross-Cutting Non-Functional Requirements, including logging, metrics, validation, database constraints, accessibility, and backup/restore procedures.
 
 ## Prerequisites
+
 - Node.js 22+
 - Python 3.12+
-- Docker with Docker Compose
-- PostgreSQL 16 (for non-Docker local setup)
+- Docker and Docker Compose
+- PostgreSQL 16 (for non-Docker setup)
 
-## Quick start
-From the project directory, run:
+## Quick Start
+
+Clone the repository:
+
+```powershell
+git clone https://github.com/Anil123-eng/EduSphere.git
+cd EduSphere
+```
+
+Configure environment variables:
+
 ```powershell
 Copy-Item .env.example .env
-# Replace the placeholder secrets before exposing services outside your machine.
+```
+
+Update placeholder secrets in `.env`, including `POSTGRES_PASSWORD`, `JWT_SECRET`, and `JWT_REFRESH_SECRET`.
+
+Start the application:
+
+```powershell
 docker compose up --build -d
 docker compose ps
 ```
-Compose waits for PostgreSQL, applies the SQL migrations, then starts the API and UI.
 
-Open the application at http://localhost:4173. The API at http://localhost:4000 redirects `/` to the UI; `/health` and `/ready` are API checks. The supporting FastAPI service at http://localhost:8181 provides its API documentation at `/docs`; it is not a second web UI and is not required for the core LMS workflows.
+## Application URLs
 
-To enable instructor and admin dashboards in a fresh local database:
-1. Register a learner at http://localhost:4173/register.
-2. Promote that account to admin for local development:
-   ```powershell
-   docker compose exec postgres psql -U edusphere -d edusphere -c "UPDATE users SET role='ADMIN' WHERE email='your-email@example.test';"
-   ```
-3. Sign out and sign back in to refresh the role in the session. Use the admin dashboard to promote other accounts to instructor.
-4. In the instructor dashboard, create a course, add topics/lessons/quizzes, then set the course to Published so learners can find and enroll in it.
+| Service | URL |
+|---|---|
+| Frontend | http://localhost:4173 |
+| Express API | http://localhost:4000 |
+| API Health | http://localhost:4000/health |
+| API Readiness | http://localhost:4000/ready |
+| FastAPI | http://localhost:8181 |
+| FastAPI Docs | http://localhost:8181/docs |
 
-Published sample courses are added by the database migrations so Explore Courses has starter content in a fresh installation. Create your own course to edit instructor-owned course content.
+## Testing
 
-Local Compose ports bind to loopback only. Set `POSTGRES_PASSWORD`, `JWT_SECRET`, and `JWT_REFRESH_SECRET` in the project-root `.env` file before exposing services outside your machine.
-
-## Tests
-```sh
-cd backend && npm run build && npm test
-cd ../frontend && npm ci && npm run build
-cd ../python-service && pip install -r requirements.txt && pytest -q
+**Backend**
+```bash
+cd backend
+npm run build
+npm test
 ```
 
-## Architecture
-- Next.js owns presentation only and calls the Express API.
-- Express owns users, course content, enrollment, attempts, submissions, grading, and certificates.
-- PostgreSQL is authoritative and stores all domain entities.
-- FastAPI provides optional deterministic grading, CSV, rubric, certificate-preparation, assignment-normalization, and analytics utilities.
-- A one-shot worker marks eligible sandbox integration events recovered during startup; core LMS flows do not depend on it.
+**Frontend**
+```bash
+cd frontend
+npm ci
+npm run build
+```
 
-## Security and operations
-- JWT access/refresh tokens, refresh revocation, RBAC, and resource ownership checks.
-- Server-side enrollment, prerequisite, attempt, grading, and certificate enforcement.
-- No real secrets or production credentials are committed.
-- Health: `/health`; readiness: `/ready`.
-- Docker Compose uses local-only placeholder passwords. Production overrides must use secret injection.
+**Python Service**
+```bash
+cd python-service
+pip install -r requirements.txt
+pytest -q
+```
 
-## Known limitations
-Video, storage, email/calendar, and payment providers are explicitly sandbox/mocked integrations.
+**Docker Configuration**
+```bash
+docker compose config --quiet
+```
+
+## Security and Reliability
+
+- JWT access and refresh tokens with revocation.
+- Role-based access and resource ownership enforcement.
+- Server-side enrollment, prerequisite, and certificate validation.
+- Assessment attempt limits and idempotency.
+- Grade validation and audit records.
+- Request IDs, structured logging, and safe error responses.
+- Input validation, bounded pagination, and database indexes.
+- Backup and restore procedures.
+
+## Known Limitations
+
+Video, external storage, email/calendar, and payment integrations are currently sandboxed or mocked. The FastAPI service provides supporting utilities and is not required for core LMS workflows. Local Docker configuration is intended for development, not production deployment.
+
+## Project Status
+
+- Assessments 01–15: Completed.
+- Section 7 Security Challenge: Completed.
+- Section 8 Non-Functional Requirements: Completed.
+- Individual assessment documentation: Completed.
+- Backend, frontend, and Python verification: Passed.
+- GitHub Actions CI: Passing.
+
+## Repository
+
+**GitHub:** https://github.com/Anil123-eng/EduSphere
+
+**Author:** Anil  
+B.Tech – Computer Science and Engineering
